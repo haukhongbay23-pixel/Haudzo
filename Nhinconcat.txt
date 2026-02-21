@@ -1,0 +1,189 @@
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+-- [BẢO MẬT] Mã hóa Key: ChiiHaudz
+local obfuscated_key = {67, 104, 105, 105, 72, 97, 117, 100, 122} 
+local function get_key(bytes)
+    local k = ""
+    for i = 1, #bytes do k = k .. string.char(bytes[i]) end
+    return k
+end
+
+local CorrectKey = get_key(obfuscated_key)
+local HasKey = false
+_G.AutoFarmChest = false
+_G.IsTeleporting = false
+_G.FarmSpeed = 140 
+
+local TweenService = game:GetService("TweenService")
+local CurrentTween = nil
+
+-- DANH SÁCH VẬT PHẨM QUÝ CẦN DỪNG
+local RareItems = {"God's Chalice", "Fist of Darkness", "Library Key", "Water Key", "Confetti"}
+
+local function CheckRareItem()
+    local player = game.Players.LocalPlayer
+    local backpack = player:FindFirstChild("Backpack")
+    local character = player.Character
+    for _, itemName in pairs(RareItems) do
+        if (backpack and backpack:FindFirstChild(itemName)) or (character and character:FindFirstChild(itemName)) then
+            return itemName
+        end
+    end
+    return nil
+end
+
+local function ServerHop()
+    local HttpService = game:GetService("HttpService")
+    local TeleportService = game:GetService("TeleportService")
+    local PlaceId = game.PlaceId
+    pcall(function()
+        local Servers = HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"))
+        for _, s in pairs(Servers.data) do
+            if s.playing < s.maxPlayers and s.id ~= game.JobId then
+                TeleportService:TeleportToPlaceInstance(PlaceId, s.id)
+                break
+            end
+        end
+    end)
+end
+
+local function ResetCharacter()
+    local player = game.Players.LocalPlayer
+    if player.Character and player.Character:FindFirstChild("Humanoid") then
+        player.Character.Humanoid.Health = 0 
+    end
+end
+
+local function TweenTo(targetCFrame)
+    local char = game.Players.LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if root then
+        if CurrentTween then CurrentTween:Cancel() end 
+        local distance = (root.Position - targetCFrame.Position).Magnitude
+        local duration = distance / _G.FarmSpeed
+        local info = TweenInfo.new(duration, Enum.EasingStyle.Linear)
+        CurrentTween = TweenService:Create(root, info, {CFrame = targetCFrame})
+        CurrentTween:Play()
+        return CurrentTween
+    end
+end
+
+local function GetChest()
+    local target = nil
+    local minDist = math.huge
+    local playerChar = game.Players.LocalPlayer.Character
+    if not playerChar or not playerChar:FindFirstChild("HumanoidRootPart") then return nil end
+    local pos = playerChar.HumanoidRootPart.Position
+
+    local descendants = game.Workspace:GetDescendants()
+    for i = 1, #descendants do
+        local v = descendants[i]
+        if v:IsA("BasePart") and string.find(v.Name, "Chest") then
+            local dist = (v.Position - pos).Magnitude
+            if dist < minDist then
+                minDist = dist
+                target = v
+            end
+        end
+    end
+    return target
+end
+
+-- Logic Farm Rương (Tối ưu không dừng nghỉ)
+function doFarmChest()
+    task.spawn(function()
+        while _G.AutoFarmChest do
+            task.wait() -- Chạy nhanh nhất có thể theo nhịp game
+            
+            local foundItem = CheckRareItem()
+            if foundItem then
+                _G.AutoFarmChest = false
+                if CurrentTween then CurrentTween:Cancel() end
+                Rayfield:Notify({Title = "VẬT PHẨM QUÝ!", Content = "Dừng ngay để bảo vệ "..foundItem, Duration = 60})
+                break
+            end
+
+            pcall(function()
+                local player = game.Players.LocalPlayer
+                local char = player.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                
+                if root then
+                    local targetChest = GetChest()
+                    if targetChest then
+                        _G.IsTeleporting = true
+                        TweenTo(targetChest.CFrame * CFrame.new(0, 2.5, 0))
+                        
+                        -- Chờ chạm rương (Tối ưu khoảng cách nhặt)
+                        while targetChest and targetChest.Parent and _G.AutoFarmChest do
+                            if (targetChest.Position - root.Position).Magnitude < 10 then
+                                break -- Nhặt xong là thoát vòng lặp ngay lập tức
+                            end
+                            task.wait()
+                        end
+                    else
+                        -- Không còn rương: Đổi Server ngay không chờ
+                        _G.IsTeleporting = false
+                        ServerHop()
+                        task.wait(1) -- Tránh spam request nếu server lag
+                    end
+                end
+            end)
+        end
+    end)
+end
+
+game:GetService("RunService").Stepped:Connect(function()
+    pcall(function()
+        local char = game.Players.LocalPlayer.Character
+        if char and (_G.AutoFarmChest or _G.IsTeleporting) then
+            for _, v in pairs(char:GetDescendants()) do
+                if v:IsA("BasePart") then v.CanCollide = false end
+            end
+        end
+    end)
+end)
+
+local Window = Rayfield:CreateWindow({
+   Name = "🏴‍☠️ Chii Hauu HUB | NO-STOP SPEED",
+   LoadingTitle = "Hệ Thống Nhặt Rương Max Speed",
+   LoadingSubtitle = "by Chii Hauu",
+   KeySystem = false, 
+   Keybind = "LeftControl"
+})
+
+local KeyTab = Window:CreateTab("🔑 Key")
+local MainTab = Window:CreateTab("💰 Farm Rương")
+
+KeyTab:CreateInput({
+   Name = "Nhập Key",
+   PlaceholderText = "Mã: ChiiHaudz",
+   Callback = function(Text)
+      if Text == CorrectKey then 
+         HasKey = true 
+         Rayfield:Notify({Title = "SUCCESS", Content = "Đã kích hoạt chế độ No-Stop!", Duration = 5})
+      end
+   end,
+})
+
+MainTab:CreateToggle({
+   Name = "Bật Farm Liên Tục (Tốc độ 140)",
+   CurrentValue = false,
+   Callback = function(Value)
+      if HasKey then
+         _G.AutoFarmChest = Value
+         if Value then doFarmChest() end
+      else
+         Rayfield:Notify({Title = "LỖI", Content = "Hãy nhập Key!", Duration = 5})
+      end
+   end,
+})
+
+MainTab:CreateButton({
+   Name = "🛑 Stop & Close",
+   Callback = function()
+      _G.AutoFarmChest = false
+      if CurrentTween then CurrentTween:Cancel() end
+      Rayfield:Destroy()
+   end,
+})
